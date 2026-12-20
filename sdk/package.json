@@ -1,6 +1,6 @@
 {
   "name": "rajista-pay",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Take USDC at a shop till on Solana: on-chain bills that can only be paid once, for the agreed naira price, into the owner's account.",
   "license": "MIT",
   "type": "module",
