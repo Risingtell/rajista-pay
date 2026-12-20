@@ -70,7 +70,8 @@ export async function verifyShop(o: VerifyOptions): Promise<VerifyReport> {
     const tx = await o.connection.getTransaction(s.signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
     if (o.delayMs !== 0) await sleep(o.delayMs ?? 120);
     if (!tx?.meta || tx.meta.err) continue;
-    for (const ev of billPaidEventsFromLogs(tx.meta.logMessages ?? [])) {
+    // Only events the till program itself wrote count (see billPaidEventsFromLogs).
+    for (const ev of billPaidEventsFromLogs(tx.meta.logMessages ?? [], programId)) {
       if (!ev.shop.equals(o.shop)) continue;
       const key = `${s.signature}:${ev.bill.toBase58()}`;
       if (seen.has(key)) continue;

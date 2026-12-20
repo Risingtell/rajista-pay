@@ -88,6 +88,7 @@ export async function readQuidaxMid(fetcher: typeof fetch = fetch): Promise<{ mi
   const sell = Number(body.data?.ticker?.sell);
   const at = Number(body.data?.at);
   if (!(buy > 0) || !(sell > 0) || !(at > 0)) throw new RateError("Quidax ticker is missing buy, sell or time");
+  if (![buy, sell, at].every(Number.isFinite)) throw new RateError("Quidax ticker has a value that is not a number");
   return { mid: (buy + sell) / 2, at: at * 1000 };
 }
 
@@ -99,6 +100,9 @@ export interface QuoteOptions {
   now?: () => number;
 }
 
+/** How far ahead of this machine's clock an input's time may be (clocks drift a little). */
+const FUTURE_SLACK_MS = 60_000;
+
 export async function quoteNaira(opts: QuoteOptions): Promise<NairaQuote> {
   const now = (opts.now ?? Date.now)();
   const maxAge = (opts.maxAgeSec ?? 300) * 1000;
@@ -107,8 +111,15 @@ export async function quoteNaira(opts: QuoteOptions): Promise<NairaQuote> {
     readPythPrice(opts.connection, PYTH_FEED.USDT_USD),
     readQuidaxMid(opts.fetch),
   ]);
-  const asOf = Math.min(usdc.publishTime * 1000, usdt.publishTime * 1000, quidax.at);
-  if (now - asOf > maxAge) throw new RateError(`Rate inputs are ${Math.round((now - asOf) / 1000)}s old`);
+  // Each input on its own: one that is stale, or dated in the future, or not
+  // a time at all, must never hide behind the others' fresh times.
+  const times = [usdc.publishTime * 1000, usdt.publishTime * 1000, quidax.at];
+  for (const t of times) {
+    if (!Number.isFinite(t) || t <= 0) throw new RateError("A rate input has no valid time");
+    if (t - now > FUTURE_SLACK_MS) throw new RateError("A rate input is dated in the future");
+    if (now - t > maxAge) throw new RateError(`Rate inputs are ${Math.round((now - t) / 1000)}s old`);
+  }
+  const asOf = Math.min(...times);
   return combine(quidax.mid, usdc.price, usdt.price, asOf);
 }
 

@@ -271,13 +271,40 @@ export function decodeBill(data: Uint8Array): BillAccount {
   };
 }
 
-/** Pull BillPaid events out of a transaction's log messages. */
-export function billPaidEventsFromLogs(logs: readonly string[]): BillPaidEvent[] {
+/** Bytes in a BillPaid event: discriminator, 3 keys, sale id, 3 u64s, 2 keys, i64. */
+const BILL_PAID_LEN = 8 + 32 * 3 + 16 + 8 * 3 + 32 * 2 + 8;
+
+/**
+ * Pull BillPaid events out of a transaction's log messages.
+ *
+ * Any program can write a "Program data:" line that looks like a BillPaid
+ * event, so only lines written while the till program itself was the one
+ * running count (the log says which program each line belongs to). A line
+ * that is not a well-formed event is skipped, never thrown on: one odd
+ * transaction must not stop a whole shop from being checked.
+ */
+export function billPaidEventsFromLogs(logs: readonly string[], programId: PublicKey = TILL_PROGRAM_ID): BillPaidEvent[] {
   const out: BillPaidEvent[] = [];
+  const program = programId.toBase58();
+  const running: string[] = [];
   for (const line of logs) {
-    if (!line.startsWith("Program data: ")) continue;
-    const raw = base64ToBytes(line.slice("Program data: ".length));
-    if (raw.length < 8 || !eq(raw.subarray(0, 8), EVENT.BillPaid)) continue;
+    const invoke = /^Program (\S+) invoke \[\d+\]$/.exec(line);
+    if (invoke) {
+      running.push(invoke[1]);
+      continue;
+    }
+    if (/^Program \S+ (success|failed)/.test(line)) {
+      running.pop();
+      continue;
+    }
+    if (!line.startsWith("Program data: ") || running[running.length - 1] !== program) continue;
+    let raw: Uint8Array;
+    try {
+      raw = base64ToBytes(line.slice("Program data: ".length));
+    } catch {
+      continue;
+    }
+    if (raw.length !== BILL_PAID_LEN || !eq(raw.subarray(0, 8), EVENT.BillPaid)) continue;
     const c = new Cursor(raw, EVENT.BillPaid, "BillPaid");
     out.push({
       shop: c.key(),

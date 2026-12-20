@@ -95,6 +95,19 @@ describe("quoteNaira", () => {
   });
 });
 
+describe("quoteNaira input times", () => {
+  const t = Math.floor(Date.now() / 1000);
+  const quidaxRaw = (at: string) => (async () => new Response(`{"data":{"at":${at},"ticker":{"buy":"1350","sell":"1360"}}}`)) as typeof fetch;
+
+  it("refuses a Quidax time that is not a real number", async () => {
+    await expect(quoteNaira({ connection: fakeConnection(t, 1, 1), fetch: quidaxRaw("1e999") })).rejects.toThrow(/not a number/);
+  });
+
+  it("refuses a Quidax time in the future, which would hide a stale price behind Pyth's fresh one", async () => {
+    await expect(quoteNaira({ connection: fakeConnection(t, 1, 1), fetch: quidaxRaw(String(t + 365 * 86400)) })).rejects.toThrow(/future/);
+  });
+});
+
 function quidax(at: number, buy: string, sell: string): typeof fetch {
   return (async () => new Response(JSON.stringify({ data: { at, ticker: { buy, sell } } }))) as typeof fetch;
 }
